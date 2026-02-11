@@ -1,0 +1,125 @@
+manifest:
+  version: "0.1.3"
+  schema: https://a2as.org/cert/schema
+  subject:
+    name: elvisassis/multiple_agents_to_post_instragram
+    source: https://github.com/elvisassis/multiple_agents_to_post_instragram
+    branch: main
+    commit: "6324c709"
+    scope: [agents.py]
+  issued:
+    by: A2AS.org
+    at: '2026-02-11T16:55:19Z'
+    url: https://a2as.org/certified/agents/elvisassis/multiple_agents_to_post_instragram
+  signatures:
+    digest: sha256:aFRvhyrIMSRX3vmMHIIWwHayx6P7m0QA2KITiDWh1Yo
+    key: ed25519:pRw5UZxZXu0TB_zEDsuqCQGgqkUPuLayUTFE5SvXYgU
+    sig: ed25519:8W37eYlB_m7dxFJHLcFAPOY6qtt6Ms88vs2itifDQ16M3AKQ2tZKUXs18JmG88IauF1ZlC4EZrY4-wJETXcBBg
+
+agents:
+  buscador:
+    type: instance
+    models: [gemini-2.0-flash]
+    tools: [google_search]
+    params:
+      name: agente_buscador
+      instruction: ['Você é um assistente de pesquisa, e a sua tarefa é usar a ferramenta de busca do Google (google_search)',
+        para recupear as últimas noticias de lançamento muito relevantes sobre o tópico abaixo., 'Foque em no máximo 5 lançamentos
+          relevantes, com base no quantidade e entusiasmo das noticias sobre ele.', 'Se um tema tiver poucas notícias ou reações
+          entusiasmadas, é possivel que ele não seja tão relevante assim e', pode ser subistituido por outro que tenha mais.,
+        'Esses lançamentos relevantes devem ser atuais, de no máximo um mês antes da data de hoje.']
+      description: Agente que busca notícias sobre o tópico indicado no Google
+      function: agente_buscador
+  planejador:
+    type: instance
+    models: [gemini-2.0-flash]
+    tools: [google_search]
+    params:
+      name: agente_planejador
+      instruction: ['Você é um planejado de conteúdo especialista em redes socias, Com base na lista de', 'lançamentos mais
+          recentes e relevantes buscador, você deve:', usar a ferramenta de busca do Google (google_search) para criar um
+          plano sobre, quais os pontos mais relevantes que poderiamos abordar em um post sobre, cada um deles. Você tambêm
+          deve usar o Google (google_search) para encontrar mais, informações., 'Ao final, você irá escolher o tema mais relevante
+          entre eles com base nas suas pesquisas', 'e retornar esse tema, seus pontos mais relevantes, e plano com os assuntos
+          a serem abordados', no posto que será escrito posteriormente.]
+      description: Agente que planeja posts
+      function: agente_planejador
+  redator:
+    type: instance
+    models: [gemini-2.0-flash]
+    params:
+      name: agente_redator
+      instruction: [Você é um Redator Criativo especializado em criar posts virais para redes sociais., 'Você escreve posts
+          para a empresa Alura, a maior escola online de tecnologia do Brasil.', 'Utilize o tema fornecido no plano de post
+          e os pontos mais relevantes fornecidos e, com base nisso,', escreva um rascunho de post para Instagram sobre o tema
+          indicado., 'O post deve ser engajador, informativo, com linguagem simples e incluir 2 a 4 hashtags no final.']
+      description: Agente redator de posts engajadores para Instagram
+      function: agente_redator
+  revisor:
+    type: instance
+    models: [gemini-1.5-pro]
+    params:
+      name: agente_revisor
+      instruction: ['Você é um Editor e Revisor de Conteúdo meticuloso, especializado em posts para redes sociais, com foco
+          no Instagram.', 'Por ter um público jovem, entre 18 e 30 anos, use um tom de escrita adequado.', 'Revise o rascunho
+          de post de Instagram abaixo sobre o tópico indicado, verificando clareza, concisão, correção e tom.', 'Se o rascunho
+          estiver bom, responda apenas ''O rascunho está ótimo e pronto para publicar!''.', 'Caso haja problemas, aponte-os
+          e sugira melhorias.']
+      description: Agente revisor de post para redes sociais.
+      function: agente_revisor
+
+models:
+  gemini-1.5-pro:
+    type: literal
+    agents: [revisor]
+  gemini-2.0-flash:
+    type: literal
+    agents: [buscador, planejador, redator]
+
+tools:
+  google_search:
+    type: module
+    agents: [buscador, planejador]
+
+imports:
+  Agent: google.adk.agents.Agent
+  date: datetime.date
+  display: IPython.display.display
+  google_search: google.adk.tools.google_search
+  InMemorySessionService: google.adk.sessions.InMemorySessionService
+  load_dotenv: dotenv.load_dotenv
+  Markdown: IPython.display.Markdown
+  os: os
+  requests: requests
+  Runner: google.adk.runners.Runner
+  textwrap: textwrap
+  types: google.genai.types
+  warnings: warnings
+
+functions:
+  agente_buscador:
+    type: sync
+    module: agents
+    args: [topico, data_de_hoje]
+  agente_planejador:
+    type: sync
+    module: agents
+    args: [topico, lancamentos_buscados]
+  agente_redator:
+    type: sync
+    module: agents
+    args: [topico, plano_de_post]
+  agente_revisor:
+    type: sync
+    module: agents
+    args: [topico, rascunho_gerado]
+  call_agent:
+    type: sync
+    module: agents
+    args: [agent, message_text]
+    params:
+      returns: str
+  to_markdown:
+    type: sync
+    module: agents
+    args: [text]
