@@ -10,12 +10,73 @@ import textwrap # Para formatar melhor a saída de texto
 from IPython.display import display, Markdown # Para exibir texto formatado no Colab
 import requests # Para fazer requisições HTTP
 import warnings
+from flask import Flask, request, jsonify, render_template_string
 
 
 load_dotenv()
 warnings.filterwarnings("ignore")
 
-# GOOGLE_API_KEY = os.environ["GOOGLE_API_KEY"]
+GOOGLE_API_KEY = os.environ["GOOGLE_API_KEY"]
+MODEL_NAME = os.getenv("GEMINI_MODEL", "gemini-3-flash-preview")
+
+app = Flask(__name__)
+
+# HTML template for the web interface
+HTML_TEMPLATE = '''
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Sistema de Criação de Posts para Instagram</title>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 20px; }
+        .result { margin: 20px 0; padding: 15px; border: 1px solid #ddd; border-radius: 5px; }
+        .loading { display: none; }
+    </style>
+</head>
+<body>
+    <h1>🚀 Sistema de Criação de Posts para Instagram</h1>
+    <form id="postForm">
+        <input type="text" id="topic" name="topic" placeholder="Digite o tópico para o post" required>
+        <button type="submit">Criar Post</button>
+    </form>
+    <div id="loading" class="loading">Processando...</div>
+    <div id="results"></div>
+
+    <script>
+        document.getElementById('postForm').onsubmit = async (e) => {
+            e.preventDefault();
+            const topic = document.getElementById('topic').value;
+            document.getElementById('loading').style.display = 'block';
+            document.getElementById('results').innerHTML = '';
+            
+            try {
+                const response = await fetch('/create_post', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ topic: topic })
+                });
+                const data = await response.json();
+                
+                let resultsHtml = '';
+                for (const [agent, result] of Object.entries(data)) {
+                    resultsHtml += `
+                        <div class="result">
+                            <h3>${agent}</h3>
+                            <pre>${result}</pre>
+                        </div>
+                    `;
+                }
+                document.getElementById('results').innerHTML = resultsHtml;
+            } catch (error) {
+                document.getElementById('results').innerHTML = `<div class="error">Erro: ${error.message}</div>`;
+            } finally {
+                document.getElementById('loading').style.display = 'none';
+            }
+        };
+    </script>
+</body>
+</html>
+'''
 
 # Função auxiliar que envia uma mensagem para um agente via Runner e retorna a resposta final
 def call_agent(agent: Agent, message_text: str) -> str:
@@ -49,7 +110,7 @@ def to_markdown(text):
 def agente_buscador(topico, data_de_hoje):
     buscador = Agent(
         name="agente_buscador",
-        model="gemini-2.0-flash",
+        model=MODEL_NAME,
         instruction="""
         Você é um assistente de pesquisa, e a sua tarefa é usar a ferramenta de busca do Google (google_search)
         para recupear as últimas noticias de lançamento muito relevantes sobre o tópico abaixo.
@@ -73,7 +134,7 @@ def agente_buscador(topico, data_de_hoje):
 def agente_planejador(topico, lancamentos_buscados):
     planejador = Agent(
         name="agente_planejador",
-        model="gemini-2.0-flash",
+        model=MODEL_NAME,
         # Inserir as instruções do Agente Planejador #################################################
         instruction="""
         Você é um planejado de conteúdo especialista em redes socias, Com base na lista de
@@ -101,7 +162,7 @@ def agente_planejador(topico, lancamentos_buscados):
 def agente_redator(topico, plano_de_post):
     redator = Agent(
         name="agente_redator",
-        model="gemini-2.0-flash",
+        model=MODEL_NAME,
         instruction="""
             Você é um Redator Criativo especializado em criar posts virais para redes sociais.
             Você escreve posts para a empresa Alura, a maior escola online de tecnologia do Brasil.
@@ -122,7 +183,7 @@ def agente_redator(topico, plano_de_post):
 def agente_revisor(topico, rascunho_gerado):
     revisor = Agent(
         name="agente_revisor",
-        model="gemini-1.5-pro",
+        model=MODEL_NAME,
         instruction="""
             Você é um Editor e Revisor de Conteúdo meticuloso, especializado em posts para redes sociais, com foco no Instagram.
             Por ter um público jovem, entre 18 e 30 anos, use um tom de escrita adequado.
@@ -137,39 +198,35 @@ def agente_revisor(topico, rascunho_gerado):
     texto_revisado = call_agent(revisor, entrada_do_agente_revisor)
     return texto_revisado
 
-data_de_hoje = date.today().strftime("%d/%m/%Y")
+@app.route('/')
+def home():
+    return render_template_string(HTML_TEMPLATE)
 
-print("🚀 Iniciando o Sistema de Criação de Posts para Instagram com 4 Agentes 🚀")
+@app.route('/create_post', methods=['POST'])
+def create_post():
+    data = request.get_json()
+    topic = data.get('topic')
+    
+    if not topic:
+        return jsonify({'error': 'Tópico não fornecido'}), 400
+    
+    try:
+        data_de_hoje = date.today().strftime("%d/%m/%Y")
+        
+        # Execute all agents
+        lancamentos_buscados = agente_buscador(topic, data_de_hoje)
+        plano_de_post = agente_planejador(topic, lancamentos_buscados)
+        rascunho_de_post = agente_redator(topic, plano_de_post)
+        post_final = agente_revisor(topic, rascunho_de_post)
+        
+        return jsonify({
+            'Buscador': lancamentos_buscados,
+            'Planejador': plano_de_post,
+            'Redator': rascunho_de_post,
+            'Revisor': post_final
+        })
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
 
-# --- Obter o Tópico do Usuário ---
-topico = input("❓ Por favor, digite o TÓPICO sobre o qual você quer criar o post de tendências: ")
-
-# Inserir lógica do sistema de agentes ################################################
-if not topico:
-  print("Você esqueceu de digitar o tópico sobre o qual você quer criar o post!")
-else:
-  print(f"Maravilha! Você então criar o post sobre novidades em: {topico}")
-
-  lancamentos_buscados = agente_buscador(topico, data_de_hoje)
-  print("\n--- Resultado do Agente 1 (Buscador) ---\n")
-#   display(to_markdown(lancamentos_buscados))
-  print(lancamentos_buscados)
-  print("--------------------------------------------------------")
-
-  plano_de_post = agente_planejador(topico, lancamentos_buscados)
-  print("\n--- Resultado do Agente 2 (Planejador) ---\n")
-#   display(to_markdown(plano_de_post))
-  print(plano_de_post)    
-  print("--------------------------------------------------------")
-
-  rascunho_de_post = agente_redator(topico, plano_de_post)
-  print("\n--- Resultado do Agente 3 (Redator) ---\n")
-#   display(to_markdown(rascunho_de_post))
-  print(rascunho_de_post)
-  print("--------------------------------------------------------")
-
-  post_final = agente_redator(topico, rascunho_de_post)
-  print("\n--- Resultado do Agente 4 (Revisor) ---\n")
-#   display(to_markdown(post_final))
-  print(post_final) 
-  print("--------------------------------------------------------")
+if __name__ == '__main__':
+    app.run(debug=True, port=5000)
